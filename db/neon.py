@@ -22,13 +22,25 @@ def _connect():
 
 
 def _exec_many(conn, sql, rows, cols):
+    # One network round-trip per batch, not per row. Every caller uses an
+    # INSERT VALUES tuple ending in NOW(), followed by ON CONFLICT.
+    marker = "(" + ",".join(["%s"] * len(cols)) + ",NOW())"
+    if sql.count(marker) != 1:
+        raise ValueError("Unexpected bulk upsert SQL shape")
+    # A single ON CONFLICT statement cannot process the same key twice.
+    # Keep the last row for each primary key, matching sequential upserts.
+    unique = list({row[cols[0]]: row for row in rows}.values())
     cur = conn.cursor()
     batch_size = 500
-    for i in range(0, len(rows), batch_size):
-        batch = rows[i:i + batch_size]
-        params = [[row.get(c) for c in cols] for row in batch]
-        cur.executemany(sql, params)
-        conn.commit()
+    try:
+        for i in range(0, len(unique), batch_size):
+            batch = unique[i:i + batch_size]
+            statement = sql.replace(marker, ",".join([marker] * len(batch)), 1)
+            params = [row.get(c) for row in batch for c in cols]
+            cur.execute(statement, params)
+            conn.commit()
+    finally:
+        cur.close()
 
 
 # ---- News ----
