@@ -33,6 +33,9 @@ from intel import ROOT, canonical, now
 CONFIG_PATH = ROOT / 'global_sources.json'
 OUT = ROOT / 'data' / 'global'
 SOURCES = None
+# Individual designation/name lists are intentionally idle. News and updates remain active.
+NAME_COLLECTION_ENABLED = False
+NAME_COLLECTION_METHODS = {'xml_sanctions', 'csv_ofac'}
 UA = 'MYSENTRY/3.0 (public intelligence reader)'
 TIMEOUT = 15
 MAX_BYTES = 25_000_000
@@ -733,6 +736,9 @@ def discover_feeds(blob, base, source, limit=MAX_FEEDS):
 def collect_source(source):
     started = now()
     result = {'news': [], 'sanctions': [], 'ofac': [], 'changes': [], 'fatf': [], 'fatf_history': [], 'monitor': None}
+    if not NAME_COLLECTION_ENABLED and source['method'] in NAME_COLLECTION_METHODS:
+        result['monitor'] = dict(source_id=source['id'], source=source['name'], org=source['org'], url=source.get('url', ''), method=source['method'], priority=source.get('priority', 'High'), status='GREY', last_attempted=None, last_success=None, total_collected=0, new_records=0, duplicates_excluded=0, latest_error='', next_refresh='Paused', note='Name list collection disabled.')
+        return result
     if source.get('manual'):
         result['monitor'] = dict(source_id=source['id'], source=source['name'], org=source['org'], url=source.get('url', ''), method='Manual Reference', priority=source.get('priority', 'High'), status='GREY', last_attempted=started, last_success=None, total_collected=0, new_records=0, duplicates_excluded=0, latest_error='Manual lookup resource; no automated collection configured.', next_refresh='Daily', manual_reason='Manual Reference', note='No automated collection configured.')
         return result
@@ -922,8 +928,8 @@ def _monitor_counts(source_id, result, previous_news, previous_sanctions, previo
 def refresh():
     OUT.mkdir(parents=True, exist_ok=True)
     previous_news = _load(OUT / 'news.json', [])
-    previous_sanctions = _load(OUT / 'sanctions.json', [])
-    previous_ofac = _load(OUT / 'ofac.json', [])
+    previous_sanctions = _load(OUT / 'sanctions.json', []) if NAME_COLLECTION_ENABLED else []
+    previous_ofac = _load(OUT / 'ofac.json', []) if NAME_COLLECTION_ENABLED else []
     previous_changes = _load(OUT / 'sanctions_changes.json', [])
     previous_fatf_current = _load(OUT / 'fatf_jurisdictions.json', [])
     previous_fatf_history = _load(OUT / 'fatf_jurisdiction_history.json', [])
@@ -953,8 +959,8 @@ def refresh():
         pool.shutdown(wait=False)
 
     news = _merge_news(previous_news, all_news)
-    sanctions = _merge_sanctions(previous_sanctions, all_sanctions) if all_sanctions else previous_sanctions
-    ofac = next((r['ofac'] for r in results_by_source.values() if r.get('ofac')), previous_ofac)
+    sanctions = (_merge_sanctions(previous_sanctions, all_sanctions) if all_sanctions else previous_sanctions) if NAME_COLLECTION_ENABLED else []
+    ofac = next((r['ofac'] for r in results_by_source.values() if r.get('ofac')), previous_ofac) if NAME_COLLECTION_ENABLED else []
     changes = _merge_changes(previous_changes, all_changes)
     fatf_current = _merge_fatf_current(previous_fatf_current, all_fatf)
     fatf_history = _merge_fatf_history(previous_fatf_history, all_fatf)
@@ -974,9 +980,9 @@ def refresh():
         monitor_rows.append(monitor)
 
     _write(OUT / 'news.json', news)
-    if all_sanctions:
+    if all_sanctions or not NAME_COLLECTION_ENABLED:
         _write(OUT / 'sanctions.json', sanctions)
-    if ofac:
+    if ofac or not NAME_COLLECTION_ENABLED:
         _write(OUT / 'ofac.json', ofac)
     if all_changes or previous_changes:
         _write(OUT / 'sanctions_changes.json', changes)
@@ -1014,9 +1020,9 @@ def refresh():
         def _do_upsert():
             try:
                 upsert_news(news)
-                if all_sanctions or sanctions:
+                if NAME_COLLECTION_ENABLED and (all_sanctions or sanctions):
                     upsert_sanctions(sanctions)
-                if ofac:
+                if NAME_COLLECTION_ENABLED and ofac:
                     upsert_ofac(ofac)
                 if all_fatf or previous_fatf_current or previous_fatf_history:
                     upsert_fatf(fatf_current)
