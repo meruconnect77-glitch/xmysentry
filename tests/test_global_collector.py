@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 import global_collector as gc
 
@@ -28,7 +28,7 @@ class OfacTests(unittest.TestCase):
                 gc.parse_ofac_csv(bad)
 
     def test_refresh_replaces_list_and_retains_it_on_failure(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(gc, 'OUT', Path(folder)), patch.object(gc, 'SOURCES', [SOURCE]):
+        with tempfile.TemporaryDirectory() as folder, patch.object(gc, 'OUT', Path(folder)), patch.object(gc, 'SOURCES', [SOURCE]), patch.object(gc, 'NAME_COLLECTION_ENABLED', True), patch.object(gc, 'NEON_AVAILABLE', False):
             def run(content):
                 with patch.object(gc, 'fetch_bytes', return_value=(content, '', '', {})):
                     gc.refresh()
@@ -37,6 +37,29 @@ class OfacTests(unittest.TestCase):
             self.assertEqual(run(blob(ROW2)), ['99'])
             self.assertEqual(run(b'broken'), ['99'])
             self.assertFalse((Path(folder) / 'sanctions.json').exists())
+
+
+    def test_idle_name_lists_do_not_fetch_or_reimport_and_news_continues(self):
+        self.assertFalse(gc.NAME_COLLECTION_ENABLED)
+        sanctions_source = {'id': 'un-list', 'name': 'UN name list', 'org': 'UN',
+                            'method': 'xml_sanctions', 'url': 'https://example.test/list.xml'}
+        news_source = {'id': 'news', 'name': 'News', 'org': 'News',
+                       'method': 'rss', 'url': 'https://example.test/news.xml'}
+        feed = b'<rss><channel><item><title>Cybersecurity alert</title><link>https://example.test/news/1</link><pubDate>Wed, 30 Dec 2026 12:00:00 GMT</pubDate></item></channel></rss>'
+        with tempfile.TemporaryDirectory() as folder, patch.object(gc, 'OUT', Path(folder)), patch.object(gc, 'SOURCES', [SOURCE, sanctions_source, news_source]), patch.object(gc, 'NEON_AVAILABLE', True):
+            for name in ('sanctions', 'ofac'):
+                (Path(folder) / (name + '.json')).write_text('[{"id":"old","name":"stale fixture"}]', encoding='utf-8')
+            with patch.object(gc, 'fetch_bytes', return_value=(feed, news_source['url'], '', {})) as fetch, patch.multiple(gc, upsert_news=DEFAULT, upsert_sanctions=DEFAULT, upsert_ofac=DEFAULT, upsert_fatf=DEFAULT, upsert_monitor=DEFAULT, upsert_meta=DEFAULT, create=True) as db:
+                meta = gc.refresh()
+                fetch.assert_called_once_with(news_source['url'])
+                db['upsert_sanctions'].assert_not_called()
+                db['upsert_ofac'].assert_not_called()
+                db['upsert_news'].assert_called_once()
+                self.assertEqual(len(db['upsert_news'].call_args.args[0]), 1)
+                db['upsert_meta'].assert_called_once_with(meta)
+                self.assertEqual((meta['counts']['sanctions'], meta['counts']['ofac'], meta['counts']['news_total']), (0, 0, 1))
+            for name in ('sanctions', 'ofac'):
+                self.assertEqual(json.loads((Path(folder) / (name + '.json')).read_text(encoding='utf-8')), [])
 
 
 class OfacActionsTests(unittest.TestCase):
