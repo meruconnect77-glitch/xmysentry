@@ -1,0 +1,104 @@
+[
+  {
+    "id": "war-un",
+    "name": "UN News – Peace and Security",
+    "org": "United Nations",
+    "method": "rss",
+    "url": "https://news.un.org/feed/subscribe/en/news/topic/peace-and-security/feed/rss.xml",
+    "tier": "Official",
+    "region": "Global"
+  },
+  {
+    "id": "war-press",
+    "name": "UN Security Council press coverage",
+    "org": "United Nations",
+    "method": "rss",
+    "url": "https://press.un.org/en/rss.xml",
+    "tier": "Official",
+    "region": "Global"
+  },
+  {
+    "id": "war-icrc",
+    "name": "ICRC Humanitarian News",
+    "org": "ICRC",
+    "method": "html",
+    "url": "https://www.icrc.org/en/news",
+    "match": "/en/(news-release|statement|article)/",
+    "tier": "Official",
+    "region": "Global"
+  },
+  {
+    "id": "war-relief",
+    "name": "ReliefWeb Updates",
+    "org": "UN OCHA / humanitarian partners",
+    "method": "html",
+    "url": "https://reliefweb.int/updates",
+    "match": "/report/",
+    "tier": "Humanitarian",
+    "region": "Global"
+  },
+  {
+    "id": "war-crisis",
+    "name": "International Crisis Group CrisisWatch",
+    "org": "International Crisis Group",
+    "method": "html",
+    "url": "https://www.crisisgroup.org/crisiswatch",
+    "match": "/(crisiswatch|crisiswatch-database|report|briefing)/",
+    "tier": "Analysis",
+    "region": "Global"
+  },
+  {
+    "id": "war-bbc",
+    "name": "BBC World News",
+    "org": "BBC",
+    "method": "rss",
+    "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "tier": "Media",
+    "region": "Global"
+  },
+  {
+    "id": "war-aj",
+    "name": "Al Jazeera World News",
+    "org": "Al Jazeera",
+    "method": "rss",
+    "url": "https://www.aljazeera.com/xml/rss/all.xml",
+    "tier": "Media",
+    "region": "Global"
+  },
+  {
+    "id": "war-france24",
+    "name": "France 24 World News",
+    "org": "France 24",
+    "method": "rss",
+    "url": "https://www.france24.com/en/rss",
+    "tier": "Media",
+    "region": "Global"
+  },
+  {
+    "id": "war-fcdo",
+    "name": "UK FCDO news and statements",
+    "org": "UK FCDO",
+    "method": "rss",
+    "url": "https://www.gov.uk/government/organisations/foreign-commonwealth-development-office.atom",
+    "tier": "Official",
+    "region": "Global"
+  },
+  {
+    "id": "war-wisma",
+    "name": "Wisma Putra press releases",
+    "org": "Ministry of Foreign Affairs Malaysia",
+    "method": "reference",
+    "url": "https://www.kln.gov.my/",
+    "tier": "Official",
+    "region": "Malaysia"
+  },
+  {
+    "id": "war-fcdo-travel",
+    "name": "FCDO travel advice directory",
+    "org": "UK FCDO",
+    "method": "reference",
+    "url": "https://www.gov.uk/foreign-travel-advice",
+    "tier": "Official",
+    "region": "Global"
+  }
+]
