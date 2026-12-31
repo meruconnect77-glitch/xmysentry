@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/trigger
+
+Sitemap: https://xmysentry.sentryintel.workers.dev/sitemap.xml
