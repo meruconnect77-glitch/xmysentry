@@ -2,6 +2,8 @@ import {cp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
+import {packRecords} from '../web/pack.js';
+import {getSourceRows} from '../web/model.js';
 
 const root = fileURLToPath(new URL('../',import.meta.url));
 const snapshot=JSON.parse(await readFile(path.join(root,'data/snapshot.json'),'utf8'));
@@ -24,6 +26,13 @@ await cp(path.join(root,'assets'),path.join(dist,'assets'),{recursive:true});
 // Publish an explicit allowlist: only public data, frontend code and approved design assets.
 await writeFile(path.join(dist,'data/snapshot.json'),JSON.stringify(snapshot));
 await writeFile(path.join(dist,'data/sources.json'),JSON.stringify(sources));
+// A small metadata file makes AI, War, Politics and Global Intelligence
+// independent of the full cyber download. Cyber views receive lossless compact data.
+const {records,...siteMeta}=snapshot;
+const healthRows=getSourceRows(sources,snapshot.health);
+await writeFile(path.join(dist,'data/site-meta.json'),JSON.stringify({...siteMeta,record_count:records.length,source_count:sources.length,sources_ok:healthRows.filter(r=>r.status==='OK').length}));
+const packed={updated_at:snapshot.updated_at,...packRecords(records)};
+await writeFile(path.join(dist,'data/cyber-pack.json'),JSON.stringify(packed));
 await mkdir(path.join(dist,'data','global'),{recursive:true});
 for (const file of globalFiles) {
   if (globalData[file] !== undefined) await writeFile(path.join(dist,'data','global',file), JSON.stringify(globalData[file]));
