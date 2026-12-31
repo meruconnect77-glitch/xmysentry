@@ -17,7 +17,7 @@ class NodeStub {
  querySelector(tag){return walk(this).find(n=>n.tagName===tag)}
 }
 function walk(e){return [e,...e.children.flatMap(walk)]}
-test('all eight routes render with retained snapshot, search, CVE evidence and source controls',async()=>{
+test('all intelligence routes render with retained snapshot, search, CVE evidence and source controls',async()=>{
  const html=await readFile(new URL('../web/index.html',import.meta.url),'utf8');
  const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new NodeStub()]));
  ids.get('period').value='all';
@@ -29,6 +29,7 @@ test('all eight routes render with retained snapshot, search, CVE evidence and s
  const ofac=[{ref_number:'1',name:'DOE, John',entity_type:'Individual',program:'SDGT',remarks:'DOB 1970'},{ref_number:'2',name:'ACME LTD',entity_type:'Entity',program:'CUBA',remarks:''}];
  let ofacFetches=0;
  globalThis.fetch=async url=>{
+  if(url==='/api/ai')return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../data/ai-snapshot.json',import.meta.url),'utf8'))};
   if(url==='/api/politics')return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../data/politics-snapshot.json',import.meta.url),'utf8'))};
   if(url==='/api/war')return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../data/war-snapshot.json',import.meta.url),'utf8'))};
   if(url.endsWith('/assets/war-world.json'))return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../assets/war-world.json',import.meta.url),'utf8'))};
@@ -71,6 +72,17 @@ test('all eight routes render with retained snapshot, search, CVE evidence and s
   const b=walk(page).find(n=>n.tagName==='button'&&n.textContent===tab);assert.ok(b);b.events.click();
   assert.ok(walk(page).some(n=>n.tagName==='table')||walk(page).some(n=>n.className==='empty-state'));
  }
+ location.hash='#ai';winEvents.hashchange();
+ for(let i=0;i<100&&!walk(page).some(n=>n.textContent==='Latest AI developments');i++)await new Promise(r=>setTimeout(r,10));
+ assert.ok(walk(page).some(n=>n.textContent==='Latest AI developments'));
+ assert.ok(walk(page).some(n=>n.textContent==='Publication trend'));
+ assert.ok(walk(page).some(n=>n.tagName==='svg'&&n.className==='') || walk(page).some(n=>n.attributes.role==='img'));
+ for(const tab of ['Model Tracker','Agents & Tools','Open Models','Research Radar','Safety & Governance','Industry & Applications','Sources']){
+  const b=button(tab);assert.ok(b,tab);b.events.click();
+  assert.ok(walk(page).some(n=>n.tagName==='table')||walk(page).some(n=>n.className==='empty-state'));
+  if(tab==='Research Radar')assert.ok(walk(page).some(n=>n.textContent==='Recent research preprints'));
+ }
+ assert.equal(ids.get('global-filters').hidden,true);
  location.hash='#malaysia';winEvents.hashchange();
  const topicSelect=()=>walk(page).find(n=>n.tagName==='select');
  const total=()=>Number(walk(page).find(n=>n.className==='metric-value').textContent.replace(/,/g,''));

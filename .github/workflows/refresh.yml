@@ -47,6 +47,12 @@ jobs:
         run: python politics_collector.py
         env:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+      - name: Collect AI Radar public references
+        timeout-minutes: 4
+        continue-on-error: true
+        run: python ai_collector.py
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
       - name: Validate Vercel build
         run: npm run build
       - name: Commit snapshot
@@ -54,7 +60,7 @@ jobs:
         run: |
           git config user.name "mysentry[bot]"
           git config user.email "mysentry[bot]@users.noreply.github.com"
-          git add data/snapshot.json data/global data/war-snapshot.json data/politics-snapshot.json
+          git add data/snapshot.json data/global data/war-snapshot.json data/politics-snapshot.json data/ai-snapshot.json
           if git diff --staged --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else

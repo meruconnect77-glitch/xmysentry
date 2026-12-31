@@ -13,6 +13,7 @@ const paths={
  finance:'M3 9l9-6 9 6 M4 10h16 M6 12v6 M12 12v6 M18 12v6 M3 21h18',
  technology:'M4 4h16v12H4z M8 20h8 M12 16v4',
  feed:'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
+ ai:'M8 3h8v4h4v10h-4v4H8v-4H4V7h4z M9 11h.01 M15 11h.01 M9 15h6',
  politics:'M4 10L12 4l8 6 M3 11h18 M6 12v6 M10 12v6 M14 12v6 M18 12v6 M3 21h18',
  war:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M12 5v14 M5 12h14 M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8',
  global:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M2 12h20 M12 2c3 3 5 6.5 5 10s-2 7-5 10 M12 2c-3 3-5 6.5-5 10s2 7 5 10'
@@ -26,7 +27,8 @@ const routes=[
  ['feed','Threat Feed','Threat intelligence feed','Browse public-source references with dates, provenance and review priorities.'],
  ['global','Global Intelligence','Global intelligence','International public-source intelligence: news, sanctions, and source monitoring.'],
  ['war','War Radar','War Radar','Country-level conflict reporting, public early warnings, diplomacy and global impacts.'],
- ['politics','Malaysia Politics','Malaysia Political Radar','Public institutional records and attributed political reporting across Malaysia.']
+ ['politics','Malaysia Politics','Malaysia Political Radar','Public institutional records and attributed political reporting across Malaysia.'],
+ ['ai','AI Radar','AI Radar','Track AI model releases, agents, open models, research, safety and industry developments.']
 ];
 let data={records:[],health:[],updated_at:''},sources=[],ready=false,route='overview',topic='',tech=new Set(['Microsoft IIS','Windows Server','Cisco']),keyword='',sourceSearch='',sourceGroup='',sourceStatus='',searchTimer;
 let globalData=null,globalReady=false,globalTab='overview',globalLoading=false,globalQuery='',globalPeriod='all',globalOrg='',globalCategory='';
@@ -372,13 +374,65 @@ function politicsPage(){
   page.append(table('Political Radar source monitor','RSS or public HTML only. Unavailable sources are not counted as healthy.',d.sources,[{label:'Source',get:r=>A(r.name,r.url)},{label:'Type',get:r=>r.tier},{label:'Method',get:r=>r.method},{label:'Status',get:r=>r.status},{label:'References',get:r=>r.records},{label:'Note',get:r=>r.error||'—'}]),panel('Methodology','Source labels and evidence',checkItems(['Official communications: the institution’s published statement or record, not a blanket verification of every claim.','Party publisher: attributed communication, not an independent finding.','Media reporting and claims: retain the original source link; no endorsement or automated assessment of individuals.','Reporting coverage does not measure public support, voting intent or political affiliation.'])));
  }
 }
-const pages={overview,malaysia,vulnerabilities,finance,technology,feed,global:globalPage,war:warPage,politics:politicsPage};
+// AI Radar is isolated from all other MYSENTRY views and data sets.
+let aiData=null,aiLoading=false,aiError=false,aiFallback=false,aiTab='Overview',aiQuery='',aiOrg='',aiCategory='',aiAccess='',aiPeriod='30';
+function ensureAI(){
+ if(aiLoading||aiData||aiError)return;
+ aiLoading=true;
+ (async()=>{
+  try{const r=await fetch('/api/ai',{cache:'no-store'});if(!r.ok)throw Error('Unavailable');const d=await r.json();if(!Array.isArray(d.records)||!Array.isArray(d.sources))throw Error('Invalid data');return d}
+  catch(e){aiFallback=true;const r=await fetch('./data/ai-snapshot.json',{cache:'no-store'});if(!r.ok)throw e;return r.json()}
+ })().then(d=>{if(!Array.isArray(d.records)||!Array.isArray(d.sources))throw Error('Invalid data');aiData=d}).catch(()=>{aiError=true}).finally(()=>{aiLoading=false;if(route==='ai')render()});
+}
+function aiPage(){
+ if(!aiData){
+  if(aiError)page.append(notice('AI Radar data could not load. Other intelligence remains available.','error'),B('Retry',()=>{aiError=false;aiFallback=false;render()}));
+  else{page.append(E('div','loading','Loading AI Radar…'));ensureAI()}
+  return;
+ }
+ const d=aiData,all=d.records;
+ const cats=unique(all.flatMap(r=>r.categories||[])).sort();
+ const orgs=unique(all.map(r=>r.org)).sort(),accesses=unique(all.map(r=>r.access)).sort();
+ const tabs=['Overview','Model Tracker','Agents & Tools','Open Models','Research Radar','Safety & Governance','Industry & Applications',...(cats.includes('Malaysia AI')?['Malaysia AI']:[]),'Sources'];
+ if(!tabs.includes(aiTab))aiTab='Overview';
+ const controls=E('div','controls-row');
+ controls.append(field('Search AI developments',input(aiQuery,'Model, company, research topic…',v=>{aiQuery=v;render()})),
+  field('Organisation',selector([['','All organisations'],...orgs],aiOrg,v=>{aiOrg=v;render()})),
+  field('Category',selector([['','All categories'],...cats],aiCategory,v=>{aiCategory=v;render()})),
+  field('Access mentioned',selector([['','All access types'],...accesses],aiAccess,v=>{aiAccess=v;render()})),
+  field('Publication date',selector([['7','Last 7 days'],['14','Last 14 days'],['30','Last 30 days'],['all','All retained']],aiPeriod,v=>{aiPeriod=v;render()})),
+  B('Reset',()=>{aiQuery='';aiOrg='';aiCategory='';aiAccess='';aiPeriod='30';render()}));
+ const bar=E('div','controls-row');
+ for(const tab of tabs)bar.append(B(tab,()=>{aiTab=tab;render()},aiTab===tab?'button':'button secondary'));
+ page.append(notice('Last collection: '+stamp(d.updated_at)+(aiFallback?' · Published snapshot fallback':' · Live database')+'. Source announcements and research reports are attributed; availability and performance are not independently verified.',aiFallback?'warning':''),controls,bar);
+ const cut=aiPeriod==='all'?null:cutoffDays(aiPeriod),query=aiQuery.trim().toLowerCase();
+ const filtered=all.filter(r=>(!cut||validDate(r.published_date)&&r.published_date>=cut&&r.published_date<=dayKey())&&(!aiOrg||r.org===aiOrg)&&(!aiCategory||(r.categories||[]).includes(aiCategory))&&(!aiAccess||r.access===aiAccess)&&(!query||[r.headline,r.source,r.org,r.access,...(r.categories||[])].join(' ').toLowerCase().includes(query)));
+ const news=filtered.filter(r=>r.type!=='Preprint'),preprints=filtered.filter(r=>r.type==='Preprint');
+ const chosen=aiTab==='Overview'?news:aiTab==='Research Radar'?filtered.filter(r=>(r.categories||[]).includes('Research Radar')):news.filter(r=>(r.categories||[]).includes(aiTab));
+ const cols=[{label:'Development / original publication',cls:'title-cell',get:r=>A(r.headline,r.url,'news-title')},{label:'Publication date',get:r=>r.published_date},{label:'Publisher',get:r=>r.source},{label:'Evidence type',get:r=>r.type==='Preprint'?'Research preprint — not peer-reviewed by default':r.tier},{label:'Access mentioned',get:r=>r.access},{label:'Category',get:r=>(r.categories||[]).join(' · ')}];
+ const rows=(title,items,subtitle='Public source references; open the original publication for details.')=>table(title,subtitle,items,cols,{limit:12,fields:[['headline','Headline'],['published_date','Date'],['source','Source'],['tier','Evidence type'],['access','Access mentioned'],['categories','Categories'],['url','URL']].map(([key,label])=>({key,label})),file:'MYSENTRY_AI_Radar.csv'});
+ if(aiTab==='Sources'){
+  page.append(metrics([['Sources tracked',d.sources.length,'Automated public sources','blue'],['Source checks OK',d.sources.filter(s=>s.status==='OK').length,'Latest collection','teal'],['Public references',all.length,'Retained dated references','amber']]),table('AI Radar source monitor','RSS / HTML only; no third-party source APIs. Unavailable sources are not healthy.',d.sources,[{label:'Source',get:r=>A(r.name,r.url)},{label:'Type',get:r=>r.tier},{label:'Method',get:r=>r.method.toUpperCase()},{label:'Status',get:r=>r.status},{label:'Dated references',get:r=>r.records},{label:'Note',get:r=>r.error||'—'}]),panel('Collection methodology','How to interpret the data',checkItems(['Only automatically retrieved public dated references are retained.','Publisher announcements are claims by the publisher, not independent benchmark verification.','Research preprints are shown separately from product and industry news.','Access labels reflect explicit publication wording and do not establish license rights or current availability.','No estimated model ranking, invented statistics or manual records.'])));
+  return;
+ }
+ page.append(metrics([['News & updates',news.length,'Current filters','teal'],['Research preprints',preprints.length,'Separate from news','blue'],['Model-related updates',news.filter(r=>(r.categories||[]).includes('Model Tracker')).length,'Publication mentions','amber'],['Sources OK',d.sources.filter(s=>s.status==='OK').length,d.sources.length+' tracked sources','teal']]));
+ if(aiTab==='Overview'){
+  page.append(grid(panel('Development categories','A reference can match several categories',chartBars(countsBy(news,r=>r.categories).slice(0,8))),panel('Publication trend','News and product announcements only',activity(news.map(r=>({date:r.published_date,date_kind:'Publication'}))))),rows('Latest AI developments',news));
+ }else if(aiTab==='Research Radar'){
+  page.append(notice('Preprints are not necessarily peer reviewed. arXiv cross-listed papers are deduplicated and kept separately from AI news.'),rows('Research announcements',chosen.filter(r=>r.type!=='Preprint')),rows('Recent research preprints',preprints,'Public preprint metadata; findings are not independently validated.'));
+ }else{
+  const headings={'Model Tracker':'Model and release announcements','Agents & Tools':'AI agents, automation and creation tools','Open Models':'Open or local model announcements','Safety & Governance':'AI safety, security and governance','Industry & Applications':'Industry adoption and applications','Malaysia AI':'Malaysia AI developments'};
+  page.append(rows(headings[aiTab]||aiTab,chosen,aiTab==='Model Tracker'?'Model-related publication mentions; no unverified benchmark leaderboard.':undefined));
+ }
+}
+
+const pages={overview,malaysia,vulnerabilities,finance,technology,feed,global:globalPage,war:warPage,politics:politicsPage,ai:aiPage};
 function render(){
  route=currentRoute();const meta=routes.find(r=>r[0]===route);$('breadcrumb-current').textContent=meta[1];
  document.title='MYSENTRY | '+meta[1];
  for(const n of $('nav').children){const active=n.dataset.route===route;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current')}
  const header=E('div'),h=E('h1','',meta[2]);h.id='page-title';header.append(h,E('p','',meta[3]));const aside=E('div','heading-aside');aside.append(E('strong','','PUBLIC INTELLIGENCE'),E('div','','Malaysia · Global'));$('page-heading').replaceChildren(header,aside);
- $('global-filters').hidden=route==='sources'||route==='global'||route==='war'||route==='politics';
+ $('global-filters').hidden=route==='sources'||route==='global'||route==='war'||route==='politics'||route==='ai';
  $('reload').style.display='none';
  $('trigger').style.display='none';
  if(!ready){page.replaceChildren(E('div','loading','Loading public intelligence…'));return}
