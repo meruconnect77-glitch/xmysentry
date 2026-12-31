@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {packRecords} from '../web/pack.js';
 
 // Lightweight DOM contract test for all routes. This is not a browser/layout test.
 class NodeStub {
@@ -25,10 +26,16 @@ test('all intelligence routes render with retained snapshot, search, CVE evidenc
  globalThis.Node=NodeStub;
  globalThis.document={getElementById:id=>{assert.ok(ids.has(id),'Missing element: '+id);return ids.get(id)},createElement:t=>new NodeStub(t),createElementNS:(_,t)=>new NodeStub(t)};
  globalThis.window={addEventListener:(k,fn)=>winEvents[k]=fn};
- globalThis.location={hash:'#overview'};
+ globalThis.location={hash:'#ai'};
+ const requested=[];
+ const cyber=JSON.parse(await readFile(new URL('../data/snapshot.json',import.meta.url),'utf8'));
+ const directory=JSON.parse(await readFile(new URL('../sources.json',import.meta.url),'utf8'));
  const ofac=[{ref_number:'1',name:'DOE, John',entity_type:'Individual',program:'SDGT',remarks:'DOB 1970'},{ref_number:'2',name:'ACME LTD',entity_type:'Entity',program:'CUBA',remarks:''}];
  let ofacFetches=0;
  globalThis.fetch=async url=>{
+  requested.push(url);
+  if(url.endsWith('/site-meta.json'))return {ok:true,json:async()=>({updated_at:cyber.updated_at,health:cyber.health,source_count:directory.length,sources_ok:0})};
+  if(url.endsWith('/cyber-pack.json'))return {ok:true,json:async()=>({updated_at:cyber.updated_at,...packRecords(cyber.records)})};
   if(url==='/api/ai')return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../data/ai-snapshot.json',import.meta.url),'utf8'))};
   if(url==='/api/politics')return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../data/politics-snapshot.json',import.meta.url),'utf8'))};
   if(url==='/api/war')return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../data/war-snapshot.json',import.meta.url),'utf8'))};
@@ -43,6 +50,13 @@ test('all intelligence routes render with retained snapshot, search, CVE evidenc
  await ids.get('reload').onclick();
  assert.equal(ids.get('status').children.length,0);
  const page=ids.get('page');
+ for(let i=0;i<100&&!walk(page).some(n=>n.textContent==='Latest AI developments');i++)await new Promise(r=>setTimeout(r,10));
+ assert.ok(walk(page).some(n=>n.textContent==='Latest AI developments'),'Independent AI menu loaded');
+ assert.ok(!requested.includes('./data/cyber-pack.json')&&!requested.includes('./data/snapshot.json'),'AI route must not download cyber dataset');
+ location.hash='#overview';winEvents.hashchange();
+ for(let i=0;i<100&&!walk(page).some(n=>n.tagName==='table');i++)await new Promise(r=>setTimeout(r,10));
+ assert.ok(requested.includes('./data/cyber-pack.json'),'Cyber overview lazily downloads packed data');
+ assert.ok(!requested.includes('./data/snapshot.json'),'Packed data should avoid full JSON fallback');
  for(const route of ['overview','malaysia','vulnerabilities','finance','technology','feed','global']){
   location.hash='#'+route;winEvents.hashchange();
   if(route!=='global'){assert.ok(walk(page).some(n=>n.tagName==='table'),'No table on '+route);assert.ok(walk(page).some(n=>n.tagName==='tbody'),'No table body on '+route);}

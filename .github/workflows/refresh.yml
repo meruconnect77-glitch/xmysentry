@@ -55,8 +55,17 @@ jobs:
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
       - name: Validate Vercel build
         run: npm run build
+      - name: Decide whether published snapshot changed
+        id: publish
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python scripts/should_publish.py --github-output "$GITHUB_OUTPUT" --manual
+          else
+            python scripts/should_publish.py --github-output "$GITHUB_OUTPUT"
+          fi
       - name: Commit snapshot
         id: commit
+        if: steps.publish.outputs.publish == 'true'
         run: |
           git config user.name "mysentry[bot]"
           git config user.email "mysentry[bot]@users.noreply.github.com"

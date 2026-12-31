@@ -1,4 +1,5 @@
 import {PRIORITIES,PRIORITY_COLORS,OFFICIAL,list,clean,unique,isMalaysia,filterRecords,cveCount,countsBy,byDate,byPriority,cveGroups,timeline,getSourceRows,TECH,matchTechnology,safeURL,csvText,cutoffDays,validDate,dayKey} from './model.js';
+import {unpackRecords} from './pack.js';
 const $=id=>document.getElementById(id);
 const num=n=>new Intl.NumberFormat('en-MY').format(n);
 const stamp=s=>{if(!s)return '—';const d=new Date(s);return Number.isNaN(+d)?s:new Intl.DateTimeFormat('en-MY',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'}).format(d)+' MYT'};
@@ -135,17 +136,16 @@ async function ensureGlobal(){
  if(globalReady||globalLoading)return;
  globalLoading=true;
  try{
-  const [metaRes,newsRes,sanctionsRes,sourcesRes] = await Promise.all([
-   fetch('/api/global/meta',{cache:'no-store'}),
-   fetch('/api/global/news',{cache:'no-store'}),
-   fetch('/api/global/sanctions',{cache:'no-store'}),
-   fetch('/api/global/sources',{cache:'no-store'})
+  // Name-list collection remains disabled; hidden name tabs are never requested.
+  const [metaRes,newsRes,sourcesRes] = await Promise.all([
+   fetch('/api/global/meta'),
+   fetch('/api/global/news'),
+   fetch('/api/global/sources')
   ]);
-  const meta = metaRes.ok ? await metaRes.json() : null;
-  const news = newsRes.ok ? await newsRes.json() : [];
-  const sanctions = sanctionsRes.ok ? await sanctionsRes.json() : [];
-  const sources = sourcesRes.ok ? await sourcesRes.json() : [];
-  if(meta&&Array.isArray(news)&&Array.isArray(sanctions)&&Array.isArray(sources)){
+  if(!metaRes.ok||!newsRes.ok||!sourcesRes.ok)throw Error('Incomplete global API');
+  const [meta,news,sources]=await Promise.all([metaRes.json(),newsRes.json(),sourcesRes.json()]);
+  const sanctions=[];
+  if(meta&&Array.isArray(news)&&Array.isArray(sources)){
    globalData={
     meta: meta || {},
     news: news,
@@ -161,17 +161,17 @@ async function ensureGlobal(){
    throw Error('API incomplete, falling back to static files');
   }
  }catch(e){
-  const files=['meta.json','news.json','sanctions.json','sources.json'];
+  const files=['meta.json','news.json','sources.json'];
   const results=await Promise.all(files.map(f=>fetch('./data/global/'+f,{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)));
   globalData={
    meta: results[0]||{},
    news: Array.isArray(results[1])?results[1]:[],
-   sanctions: Array.isArray(results[2])?results[2]:[],
+   sanctions: [],
    sanctions_changes: [],
    ofac: [],
    fatf_jurisdictions: [],
    fatf_jurisdiction_history: [],
-   sources: Array.isArray(results[3])?results[3]:[]
+   sources: Array.isArray(results[2])?results[2]:[]
   };
   globalReady=true;
  }
@@ -252,7 +252,7 @@ function ensureWar(){
  if(warLoading||warSnapshot||warError)return;
  warLoading=true;
  const snapshot=async()=>{
-  try{const r=await fetch('/api/war',{cache:'no-store'});if(!r.ok)throw Error('API unavailable');const d=await r.json();if(!d||!Array.isArray(d.records))throw Error('Not ready');return d;}
+  try{const r=await fetch('/api/war');if(!r.ok)throw Error('API unavailable');const d=await r.json();if(!d||!Array.isArray(d.records))throw Error('Not ready');return d;}
   catch(e){warFallback=true;const r=await fetch('./data/war-snapshot.json',{cache:'no-store'});if(!r.ok)throw e;return r.json();}
  };
  Promise.all([snapshot(),fetch('./assets/war-world.json').then(r=>{if(!r.ok)throw Error('Map unavailable');return r.json();})]).then(([d,m])=>{
@@ -313,7 +313,7 @@ function ensurePolitics(){
  if(polLoading||polData||polError)return;
  polLoading=true;
  (async()=>{
-  try{let response=await fetch('/api/politics',{cache:'no-store'});if(!response.ok)throw Error('API');let d=await response.json();if(!Array.isArray(d.records))throw Error('Invalid data');return d}
+  try{let response=await fetch('/api/politics');if(!response.ok)throw Error('API');let d=await response.json();if(!Array.isArray(d.records))throw Error('Invalid data');return d}
   catch(e){polFallback=true;let response=await fetch('./data/politics-snapshot.json',{cache:'no-store'});if(!response.ok)throw e;return response.json()}
  })().then(d=>{if(!Array.isArray(d.records)||!Array.isArray(d.sources)||!Array.isArray(d.bills))throw Error('Invalid data');polData=d;}).catch(()=>{polError=true;}).finally(()=>{polLoading=false;if(route==='politics')render()});
 }
@@ -380,7 +380,7 @@ function ensureAI(){
  if(aiLoading||aiData||aiError)return;
  aiLoading=true;
  (async()=>{
-  try{const r=await fetch('/api/ai',{cache:'no-store'});if(!r.ok)throw Error('Unavailable');const d=await r.json();if(!Array.isArray(d.records)||!Array.isArray(d.sources))throw Error('Invalid data');return d}
+  try{const r=await fetch('/api/ai');if(!r.ok)throw Error('Unavailable');const d=await r.json();if(!Array.isArray(d.records)||!Array.isArray(d.sources))throw Error('Invalid data');return d}
   catch(e){aiFallback=true;const r=await fetch('./data/ai-snapshot.json',{cache:'no-store'});if(!r.ok)throw e;return r.json()}
  })().then(d=>{if(!Array.isArray(d.records)||!Array.isArray(d.sources))throw Error('Invalid data');aiData=d}).catch(()=>{aiError=true}).finally(()=>{aiLoading=false;if(route==='ai')render()});
 }
@@ -427,6 +427,8 @@ function aiPage(){
 }
 
 const pages={overview,malaysia,vulnerabilities,finance,technology,feed,global:globalPage,war:warPage,politics:politicsPage,ai:aiPage};
+const independentRoutes=new Set(['global','war','politics','ai']);
+let cyberReady=false,cyberError=false,cyberPromise=null,sitePromise=null;
 function render(){
  route=currentRoute();const meta=routes.find(r=>r[0]===route);$('breadcrumb-current').textContent=meta[1];
  document.title='MYSENTRY | '+meta[1];
@@ -436,20 +438,73 @@ function render(){
  $('reload').style.display='none';
  $('trigger').style.display='none';
  if(!ready){page.replaceChildren(E('div','loading','Loading public intelligence…'));return}
+ if(independentRoutes.has(route)){page.replaceChildren();pages[route]();return}
+ if(!cyberReady){
+  page.replaceChildren();
+  if(cyberError){page.append(notice('Unable to load cyber intelligence. Other menus remain available.','error'),B('Retry',()=>{cyberError=false;render()}))}
+  else{page.append(E('div','loading','Loading cyber intelligence…'));ensureCyber()}
+  return;
+ }
  const rows=filterRecords(data.records,filters(),route);$('filter-total').textContent=num(rows.length)+' of '+num(data.records.length)+' retained records';page.replaceChildren();pages[route](rows);
 }
-async function load(){
- $('reload').disabled=true;$('status').replaceChildren();try{
- const [a,b]=await Promise.all([fetch('./data/snapshot.json',{cache:'no-store'}),fetch('./data/sources.json',{cache:'no-store'})]);
- if(!a.ok||!b.ok)throw Error('Snapshot request failed');const [next,dir]=await Promise.all([a.json(),b.json()]);if(!Array.isArray(next.records)||!Array.isArray(next.health)||!Array.isArray(dir))throw Error('Invalid snapshot format');
- data=next;sources=dir;ready=true;const old=$('publisher').value;const select=$('publisher');select.replaceChildren();const all=E('option','','All publishers');all.value='';select.append(all);for(const publisher of unique(data.records.map(r=>r.source)).sort()){const o=E('option','',publisher);o.value=publisher;select.append(o)}select.value=[...select.options].some(o=>o.value===old)?old:'';
- $('snapshot-badge').replaceChildren(E('span','dot'),E('span','','Snapshot: '+stamp(data.updated_at)));
-  updateSchedule();
- const checks=getSourceRows(sources,data.health);const successful=checks.filter(h=>h.status==='OK').length;
- $('side-health').replaceChildren(E('div','legend-item','',''),E('strong','',num(successful)+' / '+num(sources.length)+' sources OK'),E('div','news-meta','Last refresh: '+stamp(data.updated_at)));$('side-health').firstChild.append(E('span','dot'),E('span','','Source coverage'));
- render();
- }catch(e){$('status').append(notice('Unable to reload the published snapshot. '+(ready?'The previously loaded records remain visible.':'Try Reload data again.'),'error'));if(!ready)page.replaceChildren(E('div','empty-state','Snapshot not available.'))}
- finally{$('reload').disabled=false}
+async function readData(path){
+ const r=await fetch(path,{cache:'no-cache'});if(!r.ok)throw Error('Snapshot request failed');return r.json();
+}
+function updateSiteMeta(meta){
+ data={...data,updated_at:meta.updated_at,health:meta.health||[]};
+ $('snapshot-badge').replaceChildren(E('span','dot'),E('span','','Snapshot: '+stamp(meta.updated_at)));
+ updateSchedule();
+ const successful=meta.sources_ok??getSourceRows(sources,data.health).filter(h=>h.status==='OK').length;
+ const total=meta.source_count??sources.length;
+ $('side-health').replaceChildren(E('div','legend-item'),E('strong','',num(successful)+' / '+num(total)+' sources OK'),E('div','news-meta','Last refresh: '+stamp(meta.updated_at)));
+ $('side-health').firstChild.append(E('span','dot'),E('span','','Source coverage'));
+}
+function setCyber(next,dir){
+ if(!Array.isArray(next.records)||!Array.isArray(next.health)||!Array.isArray(dir))throw Error('Invalid snapshot format');
+ data=next;sources=dir;cyberReady=true;cyberError=false;
+ const old=$('publisher').value,select=$('publisher');select.replaceChildren();
+ const all=E('option','','All publishers');all.value='';select.append(all);
+ for(const publisher of unique(data.records.map(r=>r.source)).sort()){const o=E('option','',publisher);o.value=publisher;select.append(o)}
+ select.value=[...select.options].some(o=>o.value===old)?old:'';
+ updateSiteMeta(next);
+}
+async function fullCyber(){
+ const [next,dir]=await Promise.all([readData('./data/snapshot.json'),readData('./data/sources.json')]);
+ setCyber(next,dir);
+}
+function ensureCyber(){
+ if(cyberReady)return Promise.resolve();
+ if(cyberPromise)return cyberPromise;
+ cyberPromise=(async()=>{
+  try{
+   const [packed,dir]=await Promise.all([readData('./data/cyber-pack.json'),readData('./data/sources.json')]);
+   // A deployment could occur between the metadata and packed-data requests.
+   if(packed.updated_at!==data.updated_at)throw Error('Snapshot version changed');
+   setCyber({...data,records:unpackRecords(packed)},dir);
+  }catch{
+   try{await fullCyber()}catch{cyberError=true;}
+  }
+ })().finally(()=>{cyberPromise=null;if(!independentRoutes.has(currentRoute()))render()});
+ return cyberPromise;
+}
+function load(){
+ if(sitePromise)return sitePromise;
+ $('reload').disabled=true;$('status').replaceChildren();
+ sitePromise=(async()=>{
+  try{
+   const meta=await readData('./data/site-meta.json');
+   if(!Array.isArray(meta.health)||!Number.isInteger(meta.source_count)||!Number.isInteger(meta.sources_ok)||!meta.updated_at)throw Error('Invalid site metadata');
+   // No full cyber data request for independent menus.
+   if(data.updated_at!==meta.updated_at){cyberReady=false;cyberError=false}
+   updateSiteMeta(meta);ready=true;
+   if(!independentRoutes.has(currentRoute()))await ensureCyber();
+   render();
+  }catch{
+   try{await fullCyber();ready=true;render()}
+   catch{ready=true;cyberError=true;$('status').append(notice('Unable to reload the published snapshot. '+(cyberReady?'Previously loaded records remain visible.':'Independent menus can still load.'),'error'));render()}
+  }
+ })().finally(()=>{sitePromise=null;$('reload').disabled=false});
+ return sitePromise;
 }
 const SCHEDULE_MINUTES=[12,46];
 function nextScheduledRun(){
