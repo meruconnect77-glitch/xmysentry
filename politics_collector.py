@@ -15,12 +15,8 @@ def src(id,name,org,method,url,tier,**extra):
 SOURCES=[
  src('spr','SPR – official media releases','Election Commission Malaysia','rss','https://spr.gov.my/feed/','Official',match=r'/blog/hebahan/|/km-pru',forced='Election Watch'),
  src('spr-archive','SPR – Official notice archive','Election Commission Malaysia','html','https://spr.gov.my/arkib-kenyataan-media/','Official',match=r'/wp-content/uploads/20\d{2}/[0-9]{2}/.*\.pdf',forced='Election Watch'),
- src('parliament','Dewan Rakyat – Bills register','Parliament of Malaysia','bills','https://www.parlimen.gov.my/bills-dewan-rakyat.html?uweb=dr','Official',forced='Parliament Monitor'),
- src('hansard','Digital Hansard – Parliament','Parliament of Malaysia','html','https://hansard.parlimen.gov.my/katalog/dewan-rakyat','Official',match=r'/hansard/dewan-(rakyat|negara)/20\d\d-\d\d-\d\d',forced='Parliament Monitor'),
- src('hansard-senate','Digital Hansard – Dewan Negara','Parliament of Malaysia','html','https://hansard.parlimen.gov.my/katalog/dewan-negara','Official',match=r'/hansard/dewan-negara/20\d\d-\d\d-\d\d',forced='Parliament Monitor'),
  src('pmo','Prime Minister’s Office – Media','Prime Minister’s Office','html','https://www.pmo.gov.my/ms/kategori/kenyataan-media/','Official',match=r'/ms/(kenyataan-media|ucapan|teks-ucapan|media)/[^/]',forced='Policy & Governance'),
  src('bernama','Bernama English','Bernama','rss','https://www.bernama.com/en/rssfeed.php','Media'),
- src('bernama-bm','Bernama Bahasa Melayu','Bernama','rss','https://www.bernama.com/bm/rssfeed.php','Media'),
  src('bernama-politics','Bernama – Politics','Bernama','html','https://www.bernama.com/en/politics/','Media',match=r'/en/politics/news\.php\?id=\d+',forced='Federal & State Watch'),
  src('bernama-politik','Bernama – Politik','Bernama','html','https://www.bernama.com/bm/politik/','Media',match=r'/bm/politik/news\.php\?id=\d+',forced='Federal & State Watch'),
  src('malaymail','Malay Mail – Malaysia','Malay Mail','rss','https://www.malaymail.com/feed/rss/malaysia','Media'),
@@ -31,7 +27,6 @@ SOURCES=[
  src('pkr','Parti Keadilan Rakyat','PKR','rss','https://keadilanrakyat.org/feed/','Party publisher',party='PKR',forced='Party Monitor'),
  src('amanah','Parti Amanah Negara','AMANAH','rss','https://amanah.org.my/feed/','Party publisher',party='AMANAH',forced='Party Monitor'),
  src('dap','DAP Malaysia','DAP','html','https://dapmalaysia.org/en/','Party publisher',party='DAP',forced='Party Monitor',match=r'/en/[^/]+/?$',exclude=r'/(?:about-dap|archive|category|tag|contact|donate|pakatan-harapan-manifesto|privacy|dap-national-congress|diversity-multiculturalism)'),
- src('bersatu','Parti Pribumi Bersatu Malaysia','BERSATU','rss','https://bersatu.org/feed/','Party publisher',party='BERSATU',forced='Party Monitor'),
 ]
 # Groups are topics of public reporting, never voter segmentation or estimates of party support.
 TOPICS=[
@@ -160,12 +155,11 @@ def build():
     try:previous=json.loads(OUT.read_text(encoding='utf8'))
     except (ValueError,OSError):previous={}
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:results=list(pool.map(lambda s:collect(s,today),SOURCES))
-    records=merge(previous.get('records',[]),[r for rows,_,_ in results for r in rows],today)
+    records=merge([r for r in previous.get('records',[]) if r.get('source') in {source['name'] for source in SOURCES}],[r for rows,_,_ in results for r in rows],today)
     bill_list=[b for _,bills,_ in results for b in bills]
     # Preserve last successful official register on a blocked/empty source; explicitly label fallback.
-    bills_stale=not bill_list and bool(previous.get('bills'))
-    if bills_stale:bill_list=previous['bills']
-    snapshot={'updated_at':stamp.isoformat(),'window_days':30,'records':records,'sources':[s for _,_,s in results],'bills':bill_list,'bills_stale':bills_stale,'bills_mode':previous.get('bills_mode','retained') if bills_stale else 'live' if bill_list else 'unavailable','bills_checked_at':previous.get('bills_checked_at') if bills_stale else stamp.isoformat() if bill_list else None,'method':'Public reporting chronology by themes and explicit state/party mentions; no political persuasion or predictive scores.'}
+    bills_stale=False
+    snapshot={'updated_at':stamp.isoformat(),'window_days':30,'records':records,'sources':[s for _,_,s in results],'bills':bill_list,'bills_stale':bills_stale,'bills_mode':'live' if bill_list else 'unavailable','bills_checked_at':previous.get('bills_checked_at') if bills_stale else stamp.isoformat() if bill_list else None,'method':'Public reporting chronology by themes and explicit state/party mentions; no political persuasion or predictive scores.'}
     tmp=OUT.with_suffix('.tmp');tmp.write_text(json.dumps(snapshot,ensure_ascii=False,separators=(',',':')),encoding='utf8');tmp.replace(OUT)
     if os.getenv('NEON_DATABASE_URL'):
         from db.neon import _connect
