@@ -13,6 +13,7 @@ const paths={
  finance:'M3 9l9-6 9 6 M4 10h16 M6 12v6 M12 12v6 M18 12v6 M3 21h18',
  technology:'M4 4h16v12H4z M8 20h8 M12 16v4',
  feed:'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
+ war:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M12 5v14 M5 12h14 M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8',
  global:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M2 12h20 M12 2c3 3 5 6.5 5 10s-2 7-5 10 M12 2c-3 3-5 6.5-5 10s2 7 5 10'
 };
 const routes=[
@@ -22,7 +23,8 @@ const routes=[
  ['finance','Financial Sector','Financial sector watch','Cybersecurity intelligence relevant to banks, payments, money services and financial institutions.'],
  ['technology','Technology Watch','Technology watch','Match public intelligence to your technology keywords. Matches are not evidence that your environment is affected.'],
  ['feed','Threat Feed','Threat intelligence feed','Browse public-source references with dates, provenance and review priorities.'],
- ['global','Global Intelligence','Global intelligence','International public-source intelligence: news, sanctions, and source monitoring.']
+ ['global','Global Intelligence','Global intelligence','International public-source intelligence: news, sanctions, and source monitoring.'],
+ ['war','War Radar','War Radar','Country-level conflict reporting, public early warnings, diplomacy and global impacts.']
 ];
 let data={records:[],health:[],updated_at:''},sources=[],ready=false,route='overview',topic='',tech=new Set(['Microsoft IIS','Windows Server','Cisco']),keyword='',sourceSearch='',sourceGroup='',sourceStatus='',searchTimer;
 let globalData=null,globalReady=false,globalTab='overview',globalLoading=false,globalQuery='',globalPeriod='all',globalOrg='',globalCategory='';
@@ -239,13 +241,75 @@ function globalPage(){
   if(meta)page.append(panel('Dataset metadata','Last collection',E('div','news-meta','Updated: '+(meta.updated_at||'—')+' · Next refresh: '+(meta.next_refresh||'—'))));
  }
 }
-const pages={overview,malaysia,vulnerabilities,finance,technology,feed,global:globalPage};
+// War Radar is intentionally independent of Cyber and Global Intelligence.
+let warSnapshot=null,warMap=[],warLoading=false,warError=false,warFallback=false,warTab='Map',warCountry='',warQuery='',warPeriod='7';
+const WAR_COLORS={'Active Conflict':'#d65462','Critical':'#a56cce','Elevated':'#e09a46','Watch':'#d4c456','Monitoring only':'#419d91','Unknown':'#334454'};
+function ensureWar(){
+ if(warLoading||warSnapshot||warError)return;
+ warLoading=true;
+ const snapshot=async()=>{
+  try{const r=await fetch('/api/war',{cache:'no-store'});if(!r.ok)throw Error('API unavailable');const d=await r.json();if(!d||!Array.isArray(d.records))throw Error('Not ready');return d;}
+  catch(e){warFallback=true;const r=await fetch('./data/war-snapshot.json',{cache:'no-store'});if(!r.ok)throw e;return r.json();}
+ };
+ Promise.all([snapshot(),fetch('./assets/war-world.json').then(r=>{if(!r.ok)throw Error('Map unavailable');return r.json();})]).then(([d,m])=>{
+  if(!Array.isArray(d.records)||!Array.isArray(d.countries)||!Array.isArray(d.sources)||!Array.isArray(m))throw Error('Invalid data');
+  warSnapshot=d;warMap=m;
+ }).catch(()=>{warError=true}).finally(()=>{warLoading=false;if(route==='war')render()});
+}
+function countryMap(){
+ const container=E('div','war-map');const map=svg('svg',{viewBox:'0 0 900 420',role:'img','aria-label':'World map: recent country mentions and review signals'});
+ const statuses=new Map(warSnapshot.countries.map(r=>[r.code,r]));
+ for(const c of warMap){
+  const status=statuses.get(c.code)?.status||'Unknown';const shape=svg('path',{d:c.path,fill:WAR_COLORS[status]||WAR_COLORS.Unknown,stroke:'#0c1d2d','stroke-width':'.3','aria-label':c.name+': '+status});
+  const label=svg('title');label.textContent=c.name+' · '+status;shape.append(label);
+  shape.addEventListener('click',()=>{warCountry=warCountry===c.code?'':c.code;render()});map.append(shape);
+ }
+ container.append(map);const key=E('div','war-legend');
+ for(const [label,color] of Object.entries(WAR_COLORS)){const item=E('div','war-legend-item');const dot=svg('svg',{viewBox:'0 0 12 12','aria-hidden':'true'});dot.append(svg('circle',{cx:'6',cy:'6',r:'5',fill:color}));item.append(dot,E('span','',label));key.append(item)}
+ container.append(key);return container;
+}
+function warPage(){
+ if(!warSnapshot){
+  if(warError){page.append(notice('War Radar could not load. Existing intelligence remains available.','error'),B('Retry',()=>{warError=false;render()}));}
+  else{page.append(E('div','loading','Loading War Radar…'));ensureWar()}
+  return;
+ }
+ const d=warSnapshot,all=d.records;
+ const tabs=['Map','Active Conflicts','Early Warning','Peace Monitor','Global Impact','Sources'];
+ const controls=E('div','controls-row');
+ const countryNames=new Map(warMap.map(c=>[c.code,c.name]));
+ const codes=[...new Set(all.flatMap(r=>r.countries||[]))].sort((a,b)=>(countryNames.get(a)||a).localeCompare(countryNames.get(b)||b));
+ controls.append(field('Search War Radar',input(warQuery,'Country, subject or source…',v=>{warQuery=v;render()})),
+  field('Country mentioned',selector([['','All countries'],...codes.map(c=>[c,countryNames.get(c)||c])],warCountry,v=>{warCountry=v;render()})),
+  field('Publication date',selector([['7','Last 7 days'],['30','Last 30 days'],['all','All retained incl. undated']],warPeriod,v=>{warPeriod=v;render()})),
+  B('Reset',()=>{warCountry='';warQuery='';warPeriod='7';render()}));
+ const bar=E('div','controls-row');
+ for(const t of tabs){bar.append(B(t,()=>{warTab=t;render()},warTab===t?'button':'button secondary'))}
+ page.append(notice('Last collection: '+stamp(d.updated_at)+(warFallback?' · Published snapshot fallback':' · Live database')+'. Country indicators describe media and official reporting, not confirmed combatants or forecasts.','warning'),controls,bar);
+ const query=warQuery.trim().toLowerCase(),cut=warPeriod==='all'?null:cutoffDays(warPeriod);
+ const filtered=all.filter(r=>(!warCountry||(r.countries||[]).includes(warCountry))&&(!cut||validDate(r.published_date)&&r.published_date>=cut&&r.published_date<=dayKey())&&(!query||[r.headline,r.source,...(r.countries||[]).map(c=>countryNames.get(c)||c),...(r.categories||[])].join(' ').toLowerCase().includes(query)));
+ const list=warTab==='Map'||warTab==='Sources'?filtered:filtered.filter(r=>(r.categories||[]).includes(warTab));
+ const records=()=>table(warTab==='Map'?'Recent public reporting':warTab,'Original articles; source reports are not independent verification.',list,[
+ {label:'Report',cls:'title-cell',get:r=>A(r.headline,r.url,'news-title')},{label:'Publication',get:r=>r.published_date||'Undated'},{label:'Source',get:r=>r.source},{label:'Countries mentioned',get:r=>(r.countries||[]).map(c=>countryNames.get(c)||c).join(', ')},{label:'Theme',get:r=>(r.categories||[]).join(' · ')},{label:'Evidence',get:r=>r.evidence}],{limit:12});
+ if(warTab==='Map'){
+  page.append(metrics([['Recent references',filtered.length,'Current filters','teal'],['Active conflict signals',d.countries.filter(r=>r.status==='Active Conflict').length,'Countries mentioned · last 7 days','rose'],['Early warning signals',d.countries.filter(r=>['Critical','Elevated','Watch'].includes(r.status)).length,'Review, not probability','amber'],['Source checks OK',d.sources.filter(r=>r.status==='OK').length,d.sources.length+' sources tracked','blue']]));
+  page.append(panel('Global Conflict Map','7-day dated headline signals at country level · no precise locations',countryMap()));
+  page.append(table('Country review indicators','Country mentions can include diplomacy, reporting and humanitarian work; not a declaration of war.',d.countries.filter(r=>!warCountry||r.code===warCountry),[{label:'Country',get:r=>r.country},{label:'Review status',get:r=>r.status},{label:'Dated reports',get:r=>r.reports},{label:'Organisations',get:r=>r.sources}],{limit:12}));
+  page.append(records());
+ } else if(warTab==='Sources'){
+  page.append(table('War Radar source monitor','RSS first; public listing only if permitted. Reference links do not count as automated sources.',d.sources,[{label:'Source',get:r=>A(r.source,r.url)},{label:'Method',get:r=>r.method},{label:'Status',get:r=>r.status},{label:'Relevant reports',get:r=>r.records},{label:'Note',get:r=>r.error||'—'}]));
+  page.append(panel('Assessment method','How to interpret the colour indicators',checkItems(['Unknown: no dated evidence in the 7-day window; not evidence of safety.','Monitoring only: recent non-escalation reporting. Watch: single warning source.','Elevated: active-conflict reference or multiple warning publishers. Critical: warning from two organisations including an official source.','Active Conflict: active-conflict references from two organisations including official/humanitarian source; no independent event verification is implied.','Publication dates are dates of source releases, not confirmed event times. Sensitive reports use neutral titles.'])));
+ } else {
+  page.append(metrics([['References',list.length,'Current filters','teal'],['Organisations',new Set(list.map(r=>r.org)).size,'Distinct publishers','blue'],['Countries mentioned',new Set(list.flatMap(r=>r.countries||[])).size,'Not a list of combatants','amber']]),records());
+ }
+}
+const pages={overview,malaysia,vulnerabilities,finance,technology,feed,global:globalPage,war:warPage};
 function render(){
  route=currentRoute();const meta=routes.find(r=>r[0]===route);$('breadcrumb-current').textContent=meta[1];
  document.title='MYSENTRY | '+meta[1];
  for(const n of $('nav').children){const active=n.dataset.route===route;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current')}
  const header=E('div'),h=E('h1','',meta[2]);h.id='page-title';header.append(h,E('p','',meta[3]));const aside=E('div','heading-aside');aside.append(E('strong','','PUBLIC INTELLIGENCE'),E('div','','Malaysia · Global'));$('page-heading').replaceChildren(header,aside);
- $('global-filters').hidden=route==='sources'||route==='global';
+ $('global-filters').hidden=route==='sources'||route==='global'||route==='war';
  $('reload').style.display='none';
  $('trigger').style.display='none';
  if(!ready){page.replaceChildren(E('div','loading','Loading public intelligence…'));return}
