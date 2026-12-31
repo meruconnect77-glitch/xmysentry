@@ -28,4 +28,10 @@ await mkdir(path.join(dist,'data','global'),{recursive:true});
 for (const file of globalFiles) {
   if (globalData[file] !== undefined) await writeFile(path.join(dist,'data','global',file), JSON.stringify(globalData[file]));
 }
+const warSnapshot=path.join(root,'data','war-snapshot.json');
+if (existsSync(warSnapshot)) {
+  const war=JSON.parse(await readFile(warSnapshot,'utf8'));
+  if(!Array.isArray(war.records)||!Array.isArray(war.countries)||!Array.isArray(war.sources))throw Error('Invalid War Radar dataset');
+  await writeFile(path.join(dist,'data','war-snapshot.json'),JSON.stringify(war));
+}
 console.log('MYSENTRY: built '+snapshot.records.length+' public intelligence records, '+sources.length+' directory entries into dist/');

@@ -29,6 +29,8 @@ test('all eight routes render with retained snapshot, search, CVE evidence and s
  const ofac=[{ref_number:'1',name:'DOE, John',entity_type:'Individual',program:'SDGT',remarks:'DOB 1970'},{ref_number:'2',name:'ACME LTD',entity_type:'Entity',program:'CUBA',remarks:''}];
  let ofacFetches=0;
  globalThis.fetch=async url=>{
+  if(url==='/api/war')return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../data/war-snapshot.json',import.meta.url),'utf8'))};
+  if(url.endsWith('/assets/war-world.json'))return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../assets/war-world.json',import.meta.url),'utf8'))};
   if(url==='/api/global/ofac'){ofacFetches++;return ofacFetches===1?{ok:false,status:503}:{ok:true,json:async()=>ofac};}
   if(url.startsWith('/api/global/')){const name=url.split('/').pop()+'.json';return {ok:true,json:async()=>JSON.parse(await readFile(new URL('../data/global/'+name,import.meta.url),'utf8'))};}
   const file=url.includes('/global/')?'../data/global/'+url.split('/').pop():url.endsWith('snapshot.json')?'../data/snapshot.json':'../sources.json';
@@ -54,7 +56,14 @@ test('all eight routes render with retained snapshot, search, CVE evidence and s
   const tabs=walk(page).filter(n=>n.tagName==='button').map(n=>n.textContent);
   assert.ok(!tabs.includes('OFAC'),'OFAC tab should be removed');
   assert.ok(!tabs.includes('Sanctions'),'Sanctions tab should be removed');
-  location.hash='#malaysia';winEvents.hashchange();
+  location.hash='#war';winEvents.hashchange();
+ for(let i=0;i<100&&!walk(page).some(n=>n.textContent==='Global Conflict Map');i++)await new Promise(r=>setTimeout(r,10));
+ assert.ok(walk(page).some(n=>n.textContent==='Global Conflict Map'));
+ for(const tab of ['Active Conflicts','Early Warning','Peace Monitor','Global Impact','Sources']){
+  const b=walk(page).find(n=>n.tagName==='button'&&n.textContent===tab);assert.ok(b);b.events.click();
+  assert.ok(walk(page).some(n=>n.tagName==='table')||walk(page).some(n=>n.className==='empty-state'));
+ }
+ location.hash='#malaysia';winEvents.hashchange();
  const topicSelect=()=>walk(page).find(n=>n.tagName==='select');
  const total=()=>Number(walk(page).find(n=>n.className==='metric-value').textContent.replace(/,/g,''));
  const all=total(),choice=topicSelect().options.at(-1),expected=Number(choice.textContent.match(/\((\d+)\)$/)[1]);
