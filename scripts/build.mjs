@@ -40,4 +40,10 @@ if (existsSync(polSnapshot)) {
   if(!Array.isArray(pol.records)||!Array.isArray(pol.sources)||!Array.isArray(pol.bills))throw Error('Invalid Malaysia Political Radar dataset');
   await writeFile(path.join(dist,'data','politics-snapshot.json'),JSON.stringify(pol));
 }
+const aiSnapshot=path.join(root,'data','ai-snapshot.json');
+if (existsSync(aiSnapshot)) {
+  const ai=JSON.parse(await readFile(aiSnapshot,'utf8'));
+  if(!Array.isArray(ai.records)||!Array.isArray(ai.sources))throw Error('Invalid AI Radar dataset');
+  await writeFile(path.join(dist,'data','ai-snapshot.json'),JSON.stringify(ai));
+}
 console.log('MYSENTRY: built '+snapshot.records.length+' public intelligence records, '+sources.length+' directory entries into dist/');
