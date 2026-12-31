@@ -45,6 +45,14 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     try {
+      if (path === '/api/politics') {
+        if (request.method !== 'GET') return reply({error:'GET required'},405);
+        if (!env.DATABASE_URL) return reply({error:'Data unavailable.'},503);
+        const sql = neon(env.DATABASE_URL);
+        const rows = await sql`SELECT payload FROM public.politics_radar_snapshot WHERE key='current'`;
+        if (!rows[0]) return reply({error:'Malaysia Political Radar not yet collected'},503);
+        return reply(rows[0].payload,200,'public, max-age=60, must-revalidate');
+      }
       if (path === '/api/war') {
         if (request.method !== 'GET') return reply({error:'GET required'},405);
         if (!env.DATABASE_URL) return reply({error:'Data unavailable.'},503);

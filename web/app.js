@@ -13,6 +13,7 @@ const paths={
  finance:'M3 9l9-6 9 6 M4 10h16 M6 12v6 M12 12v6 M18 12v6 M3 21h18',
  technology:'M4 4h16v12H4z M8 20h8 M12 16v4',
  feed:'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
+ politics:'M4 10L12 4l8 6 M3 11h18 M6 12v6 M10 12v6 M14 12v6 M18 12v6 M3 21h18',
  war:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M12 5v14 M5 12h14 M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8',
  global:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M2 12h20 M12 2c3 3 5 6.5 5 10s-2 7-5 10 M12 2c-3 3-5 6.5-5 10s2 7 5 10'
 };
@@ -24,7 +25,8 @@ const routes=[
  ['technology','Technology Watch','Technology watch','Match public intelligence to your technology keywords. Matches are not evidence that your environment is affected.'],
  ['feed','Threat Feed','Threat intelligence feed','Browse public-source references with dates, provenance and review priorities.'],
  ['global','Global Intelligence','Global intelligence','International public-source intelligence: news, sanctions, and source monitoring.'],
- ['war','War Radar','War Radar','Country-level conflict reporting, public early warnings, diplomacy and global impacts.']
+ ['war','War Radar','War Radar','Country-level conflict reporting, public early warnings, diplomacy and global impacts.'],
+ ['politics','Malaysia Politics','Malaysia Political Radar','Public institutional records and attributed political reporting across Malaysia.']
 ];
 let data={records:[],health:[],updated_at:''},sources=[],ready=false,route='overview',topic='',tech=new Set(['Microsoft IIS','Windows Server','Cisco']),keyword='',sourceSearch='',sourceGroup='',sourceStatus='',searchTimer;
 let globalData=null,globalReady=false,globalTab='overview',globalLoading=false,globalQuery='',globalPeriod='all',globalOrg='',globalCategory='';
@@ -303,13 +305,80 @@ function warPage(){
   page.append(metrics([['References',list.length,'Current filters','teal'],['Organisations',new Set(list.map(r=>r.org)).size,'Distinct publishers','blue'],['Countries mentioned',new Set(list.flatMap(r=>r.countries||[])).size,'Not a list of combatants','amber']]),records());
  }
 }
-const pages={overview,malaysia,vulnerabilities,finance,technology,feed,global:globalPage,war:warPage};
+// Malaysia Political Radar: neutral public-source monitoring, independent of all other menus.
+let polData=null,polLoading=false,polError=false,polFallback=false,polTab='Overview',polQuery='',polState='',polParty='',polDate='7',polEvidence='',polTopic='';
+function ensurePolitics(){
+ if(polLoading||polData||polError)return;
+ polLoading=true;
+ (async()=>{
+  try{let response=await fetch('/api/politics',{cache:'no-store'});if(!response.ok)throw Error('API');let d=await response.json();if(!Array.isArray(d.records))throw Error('Invalid data');return d}
+  catch(e){polFallback=true;let response=await fetch('./data/politics-snapshot.json',{cache:'no-store'});if(!response.ok)throw e;return response.json()}
+ })().then(d=>{if(!Array.isArray(d.records)||!Array.isArray(d.sources)||!Array.isArray(d.bills))throw Error('Invalid data');polData=d;}).catch(()=>{polError=true;}).finally(()=>{polLoading=false;if(route==='politics')render()});
+}
+const polStates=['Johor','Kedah','Kelantan','Melaka','Negeri Sembilan','Pahang','Pulau Pinang','Perak','Perlis','Sabah','Sarawak','Selangor','Terengganu','Kuala Lumpur','Labuan','Putrajaya'];
+function politicsPage(){
+ if(!polData){
+  if(polError)page.append(notice('Malaysia Political Radar data not available. Other MYSENTRY modules remain available.','error'),B('Retry',()=>{polError=false;render()}));
+  else{page.append(E('div','loading','Loading Malaysia Political Radar…'));ensurePolitics()}
+  return;
+ }
+ const d=polData,all=d.records;
+ const tabs=['Overview','Federal & State Watch',...(all.some(r=>(r.categories||[]).includes('Parliament Monitor'))?['Parliament Monitor']:[]),'Party Monitor','Election Watch','Policy & Governance','Political Timeline','Sources'];
+ if(!tabs.includes(polTab))polTab='Overview';
+ const controls=E('div','controls-row');
+ const parties=unique(all.flatMap(r=>r.parties||[])).sort();
+ const tiers=unique(all.map(r=>r.tier)).sort();
+ const topics=unique(all.flatMap(r=>r.topics||[])).sort();
+ controls.append(field('Search political reporting',input(polQuery,'Issue, bill, institution…',v=>{polQuery=v;render()})),
+  field('State / territory mentioned',selector([['','All Malaysia'],...polStates],polState,v=>{polState=v;render()})),
+  field('Party mentioned',selector([['','All parties'],...parties],polParty,v=>{polParty=v;render()})),
+  field('Source type',selector([['','All source types'],...tiers],polEvidence,v=>{polEvidence=v;render()})),
+  field('Publication date',selector([['7','Last 7 days'],['30','Last 30 days'],['all','All retained incl. undated']],polDate,v=>{polDate=v;render()})),
+  B('Reset',()=>{polQuery='';polState='';polParty='';polDate='7';polEvidence='';polTopic='';render()}));
+ const bar=E('div','controls-row');for(const tab of tabs)bar.append(B(tab,()=>{polTab=tab;render()},polTab===tab?'button':'button secondary'));
+ page.append(notice('Last collection: '+stamp(d.updated_at)+(polFallback?' · Published snapshot fallback':' · Live database')+'. Coverage is not a popularity poll, prediction, endorsement or proof of political affiliation.','warning'),controls,bar);
+ const cut=polDate==='all'?null:cutoffDays(polDate),q=polQuery.trim().toLowerCase();
+ const filtered=all.filter(r=>(!cut||validDate(r.published_date)&&r.published_date>=cut&&r.published_date<=dayKey())&&(!polState||(r.states||[]).includes(polState))&&(!polParty||(r.parties||[]).includes(polParty))&&(!polEvidence||r.tier===polEvidence)&&(!q||[r.headline,r.source,...(r.states||[]),...(r.parties||[]),...(r.topics||[])].join(' ').toLowerCase().includes(q)));
+ const selected=['Overview','Political Timeline','Sources'].includes(polTab)?filtered:filtered.filter(r=>(r.categories||[]).includes(polTab));
+ const cols=[{label:'Public reference',cls:'title-cell',get:r=>A(r.headline,r.url,'news-title')},{label:'Publication date',get:r=>r.published_date||'Undated'},{label:'Source / attribution',get:r=>r.source},{label:'Evidence',get:r=>r.evidence},{label:'State mentions',get:r=>(r.states||[]).join(', ')},{label:'Subject',get:r=>(r.topics||[]).join(' · ')}];
+ const rowsTable=(title,items,subtitle='Original references. Claims remain attributed and are not verified facts.')=>table(title,subtitle,items,cols,{limit:12});
+ const sourceSummary=metrics([['Public references',selected.length,'Current filters','teal'],['Official communications',selected.filter(r=>r.tier==='Official').length,'Published institutional statements','blue'],['Party publications',selected.filter(r=>r.tier==='Party publisher').length,'Attributed party perspectives','amber'],['Source checks OK',d.sources.filter(s=>s.status==='OK').length,d.sources.length+' tracked sources','teal']]);
+ if(polTab==='Overview'){
+  page.append(sourceSummary,grid(panel('Coverage by subject','Headlines may relate to more than one topic; not issue severity.',chartBars(countsBy(filtered,r=>r.topics).slice(0,8))),panel('Source balance','Number of retained references by source type, not political support.',chartBars(countsBy(filtered,r=>r.tier)))),rowsTable('Recent political reporting',filtered));
+ }else if(polTab==='Federal & State Watch'){
+  page.append(sourceSummary,table('All states and federal territories','Counts indicate explicit mentions in current public reports, not estimates of public opinion.',polStates.map(name=>({name,count:filtered.filter(r=>(r.states||[]).includes(name)).length})),[{label:'State / territory',get:r=>B(r.name,()=>{polState=polState===r.name?'':r.name;render()},'button secondary')},{label:'Public references',get:r=>r.count}],{limit:16}),rowsTable('Federal and state developments',selected));
+ }else if(polTab==='Parliament Monitor'){
+  page.append(notice('Automatically collected parliamentary reporting only. Legislative status is not inferred from media reports.'));
+  page.append(rowsTable('Parliamentary reporting',selected));
+  const undated=all.filter(r=>!validDate(r.published_date)&&(r.categories||[]).includes('Parliament Monitor')&&(!polState||(r.states||[]).includes(polState))&&(!q||r.headline.toLowerCase().includes(q)));if(polDate!=='all'&&undated.length)page.append(rowsTable('Undated parliamentary references',undated,'Publication date not verified; not part of the selected time window.'));
+ }else if(polTab==='Party Monitor'){
+  page.append(sourceSummary,notice('Party publications reflect the publisher’s own perspective. No party ranking, voter profiling or support score is generated.'),rowsTable('Public party statements and reporting',selected));
+ }else if(polTab==='Election Watch'){
+  page.append(sourceSummary,panel('Election Commission','Authoritative information: check published SPR notices.',A('Official SPR media release archive','https://spr.gov.my/arkib-kenyataan-media/')),rowsTable('Election announcements and reporting',selected));
+  const official=all.filter(r=>r.tier==='Official'&&(r.categories||[]).includes('Election Watch')&&!validDate(r.published_date)&&(!polState||(r.states||[]).includes(polState))&&(!q||r.headline.toLowerCase().includes(q)));if(polDate!=='all'&&official.length)page.append(rowsTable('Official SPR archive notices — undated',official,'Official notice references; publication dates not verified, excluded from chronological counts.'));
+ }else if(polTab==='Policy & Governance'){
+  page.append(sourceSummary,rowsTable('Public policy, administration and integrity reporting',selected));
+ }else if(polTab==='Political Timeline'){
+  const dated=filtered.filter(r=>validDate(r.published_date)).sort((a,b)=>b.published_date.localeCompare(a.published_date));
+  const choices=E('div','controls-row');
+  choices.append(field('Timeline subject',selector([['','All topics'],...topics],polTopic,v=>{polTopic=v;render()})));
+  page.append(choices,notice('Chronology groups by subject and publication date, not by a verified event. Distinct publisher perspectives are retained.'));
+  const list=polTopic?dated.filter(r=>(r.topics||[]).includes(polTopic)):dated;
+  const days=unique(list.map(r=>r.published_date));
+  const group=days.flatMap(day=>{const items=list.filter(r=>r.published_date===day);return [{day,items}]});
+  page.append(table('Publication timeline','Dated records only. Choose a subject to follow a developing issue.',group,[{label:'Date',get:r=>r.day},{label:'Reporting',get:r=>{const section=E('div','tag-list');r.items.slice(0,12).forEach(a=>{const row=E('div');row.append(A(a.headline,a.url,'news-title'),E('div','news-meta',a.source+' · '+a.evidence));section.append(row)});if(r.items.length>12)section.append(E('div','news-meta',num(r.items.length-12)+' more: refine by topic or search'));return section}},{label:'References',get:r=>r.items.length}],{limit:7}));
+  const undated=filtered.filter(r=>!validDate(r.published_date));if(undated.length)page.append(rowsTable('Undated public references — not included in chronology',undated));
+ }else if(polTab==='Sources'){
+  page.append(table('Political Radar source monitor','RSS or public HTML only. Unavailable sources are not counted as healthy.',d.sources,[{label:'Source',get:r=>A(r.name,r.url)},{label:'Type',get:r=>r.tier},{label:'Method',get:r=>r.method},{label:'Status',get:r=>r.status},{label:'References',get:r=>r.records},{label:'Note',get:r=>r.error||'—'}]),panel('Methodology','Source labels and evidence',checkItems(['Official communications: the institution’s published statement or record, not a blanket verification of every claim.','Party publisher: attributed communication, not an independent finding.','Media reporting and claims: retain the original source link; no endorsement or automated assessment of individuals.','Reporting coverage does not measure public support, voting intent or political affiliation.'])));
+ }
+}
+const pages={overview,malaysia,vulnerabilities,finance,technology,feed,global:globalPage,war:warPage,politics:politicsPage};
 function render(){
  route=currentRoute();const meta=routes.find(r=>r[0]===route);$('breadcrumb-current').textContent=meta[1];
  document.title='MYSENTRY | '+meta[1];
  for(const n of $('nav').children){const active=n.dataset.route===route;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current')}
  const header=E('div'),h=E('h1','',meta[2]);h.id='page-title';header.append(h,E('p','',meta[3]));const aside=E('div','heading-aside');aside.append(E('strong','','PUBLIC INTELLIGENCE'),E('div','','Malaysia · Global'));$('page-heading').replaceChildren(header,aside);
- $('global-filters').hidden=route==='sources'||route==='global'||route==='war';
+ $('global-filters').hidden=route==='sources'||route==='global'||route==='war'||route==='politics';
  $('reload').style.display='none';
  $('trigger').style.display='none';
  if(!ready){page.replaceChildren(E('div','loading','Loading public intelligence…'));return}
