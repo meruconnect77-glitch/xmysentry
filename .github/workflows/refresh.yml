@@ -22,6 +22,8 @@ jobs:
           node-version: '22'
       - name: Install Python dependencies
         run: pip install -r requirements.txt
+      - name: Install Node dependencies
+        run: npm ci
       - name: Test collector and dashboard
         run: |
           python -m unittest discover -s tests -v
