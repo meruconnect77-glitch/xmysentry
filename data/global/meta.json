@@ -1,11 +1,11 @@
 {
-  "updated_at": "2026-12-31T16:57:16+00:00",
+  "updated_at": "2026-12-31T17:52:47+00:00",
   "next_refresh": "Hourly at :12 and :46 UTC via cron-job.org",
   "counts": {
     "news_total": 215,
-    "today": 6,
-    "last7": 43,
-    "aml_cft": 20,
+    "today": 7,
+    "last7": 44,
+    "aml_cft": 21,
     "cyber": 29,
     "countries": 13,
     "sanctions": 0,
@@ -15,7 +15,7 @@
     "sources": 13,
     "manual_references": 4
   },
-  "latest_success": "2026-12-31T16:57:16+00:00",
+  "latest_success": "2026-12-31T17:52:47+00:00",
   "collector": "global_collector.py",
   "notes": "Public-source collection only; no APIs or API keys. Unknown publication dates remain unknown. Country mention counts are not country risk ratings."
 }
