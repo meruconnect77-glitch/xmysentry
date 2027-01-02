@@ -1,5 +1,5 @@
 {
-  "updated_at": "2027-01-02T02:31:54+00:00",
+  "updated_at": "2027-01-02T03:26:56+00:00",
   "next_refresh": "Hourly at :12 and :46 UTC via cron-job.org",
   "counts": {
     "news_total": 217,
@@ -15,7 +15,7 @@
     "sources": 13,
     "manual_references": 4
   },
-  "latest_success": "2027-01-02T02:31:54+00:00",
+  "latest_success": "2027-01-02T03:26:56+00:00",
   "collector": "global_collector.py",
   "notes": "Public-source collection only; no APIs or API keys. Unknown publication dates remain unknown. Country mention counts are not country risk ratings."
 }
